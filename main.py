@@ -61,11 +61,28 @@ def parse_reaction(equation):
     return result
 
 
+def calculate(reactants, products, counts):
+    """반응 횟수(steps)와, 반응 전 개수(before)·1번당 변화량(changes) 목록을 구한다."""
+    possible = []
+    for i in range(len(reactants)):
+        possible.append(counts[i] // reactants[i][1])  # 이 반응물로 반응할 수 있는 횟수
+    steps = min(possible)  # 가장 적은 횟수에서 멈춘다. (한계 반응물)
+
+    before = counts.copy()
+    changes = []
+    for formula, coefficient in reactants:
+        changes.append(-coefficient)  # 반응물은 1번에 계수만큼 줄고
+    for formula, coefficient in products:
+        before.append(0)
+        changes.append(coefficient)  # 생성물은 0개에서 1번에 계수만큼 는다.
+    return steps, before, changes
+
+
 def counts_at_step(before, changes, step):
+    """step번 반응한 뒤의 개수 목록: 처음 개수 + 변화량 × step"""
     counts = []
     for i in range(len(before)):
-        count = before[i] + changes[i] * step
-        counts.append(count)
+        counts.append(before[i] + changes[i] * step)
     return counts
 
 
@@ -223,22 +240,7 @@ def show_screen():
         )
         reactant_counts.append(count)
 
-    # 반응물이 각각 몇 회분인지 계산하고, 가장 적은 횟수까지만 진행합니다.
-    possible_steps = []
-    for i in range(len(reactants)):
-        count = reactant_counts[i]
-        coefficient = reactants[i][1]
-        possible_steps.append(count // coefficient)
-    steps = min(possible_steps)
-
-    # 반응 한 번에 반응물은 계수만큼 줄고 생성물은 계수만큼 늘어납니다.
-    before = reactant_counts.copy()
-    changes = []
-    for reactant in reactants:
-        changes.append(-reactant[1])
-    for product in products:
-        before.append(0)
-        changes.append(product[1])
+    steps, before, changes = calculate(reactants, products, reactant_counts)
     after = counts_at_step(before, changes, steps)
 
     show_result(reactants, products, after)
