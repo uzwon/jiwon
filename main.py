@@ -6,6 +6,9 @@ from pathlib import Path
 FOLDER = Path(__file__).parent  # main.py가 있는 폴더
 MAX_COUNT = 100  # 입력할 수 있는 최대 분자 수 = 물질마다 그리는 최대 그림 수
 
+
+# ── 1. 반응 파일 읽기 ──────────────────────────────
+
 def read_reactions():
     """reactions.txt를 읽어 [이름, 반응식, 종류, 설명] 목록을 만든다.
     파일이 없거나 쓸 반응이 없으면 기본 반응 2개를 쓴다. (예외 처리)"""
@@ -41,6 +44,8 @@ def read_reactions():
     return reactions
 
 
+# ── 2. 반응식 쪼개기 ───────────────────────────────
+
 def parse_reaction(equation):
     """반응식을 ->와 +로 쪼개 [반응물 목록, 생성물 목록]을 만든다. 물질 하나는 [화학식, 계수].
     '2H2 + O2 -> 2H2O' → [[['H2', 2], ['O2', 1]], [['H2O', 2]]]"""
@@ -60,6 +65,8 @@ def parse_reaction(equation):
         result.append(substances)
     return result
 
+
+# ── 3. 계산 ────────────────────────────────────────
 
 def calculate(reactants, products, counts):
     """반응 횟수(steps)와, 반응 전 개수(before)·1번당 변화량(changes) 목록을 구한다."""
@@ -86,6 +93,8 @@ def counts_at_step(before, changes, step):
     return counts
 
 
+# ── 4. 화면에 보여주기 ─────────────────────────────
+
 def display_formula(formula):
     """화면용으로 화학식의 숫자를 아래첨자로 바꾼다. (H2O → H₂O)"""
     result = ""
@@ -95,67 +104,6 @@ def display_formula(formula):
         else:
             result += letter
     return result
-
-
-def show_history_table(substances, before, changes, steps):
-    table = "| 단계 |"
-    for substance in substances:
-        table += substance[0] + "|"
-    table += "\n" + "| --- " * (1 + len(substances)) + "|\n"
-    first = 0
-    if steps >= 100:
-        page = st.number_input("단계 표 페이지", 1, steps // 100 + 1)
-        first = (page - 1) * 100
-    last_step = min(first + 99, steps)
-    for step in range(first, last_step + 1):
-        table += f"| {step} |"
-        for count in counts_at_step(before, changes, step):
-            table += f" {count} |"
-        table += "\n"
-    st.markdown(table)
-
-
-def show_molecules(substances, before, after):
-    """반응 전/후 분자 모형 그림을 보여준다. 그림 1개 = 분자 1개 (물질마다 최대 100개)"""
-    panel = '<div class="molecule-comparison"><h3>반응 전</h3><h3>반응 후</h3>'
-    for i in range(len(substances)):
-        formula = substances[i][0]
-        svg = (FOLDER / "molecules" / (formula + ".svg")).read_bytes()  # 그림 파일을 읽는다.
-        data = base64.b64encode(svg).decode()  # 그림을 글자(base64)로 바꾼다.
-        icon = f'<img src="data:image/svg+xml;base64,{data}" alt="">'  # 글자를 <img> 태그에 넣는다.
-        for count in [before[i], after[i]]:
-            panel += f'<div class="species"><b>{escape(formula)} · {count}개</b>'
-            panel += '<div class="particles">' + icon * min(count, MAX_COUNT) + "</div></div>"
-    st.html(panel + "</div>")
-    if max(before + after) > MAX_COUNT:
-        st.caption(f"그림은 물질마다 {MAX_COUNT}개까지만 표시합니다. 정확한 수는 표를 보세요.")
-
-
-def show_change_table(reactants, products, initial, final):
-    st.subheader("반응 전후 분자 수")
-    header = "| 분자 수(개) |"
-    divider = "| --- |"
-    before = "| 반응 전 |"
-    change = "| 변화량 |"
-    after = "| **반응 후** |"
-
-    substances = reactants + products
-    for i in range(len(substances)):
-        formula = display_formula(substances[i][0])
-        first = initial[i]
-        last = final[i]
-        difference = last - first
-        sign = ""
-        if difference > 0:
-            sign = "+"
-        header += f" {formula} |"
-        divider += " ---: |"
-        before += f" {first} |"
-        change += f" {sign}{difference} |"
-        after += f" **{last}** |"
-
-    with st.container(key="reaction-summary"):
-        st.markdown("\n".join([header, divider, before, change, after]))
 
 
 def show_equation(reaction, reactants, products):
@@ -185,59 +133,95 @@ def show_result(reactants, products, after):
     st.write("남은 반응물 · " + ", ".join(left))
 
 
+def show_molecules(substances, before, after):
+    """반응 전/후 분자 모형 그림을 보여준다. 그림 1개 = 분자 1개 (물질마다 최대 100개)"""
+    panel = '<div class="molecule-comparison"><h3>반응 전</h3><h3>반응 후</h3>'
+    for i in range(len(substances)):
+        formula = substances[i][0]
+        svg = (FOLDER / "molecules" / (formula + ".svg")).read_bytes()  # 그림 파일을 읽는다.
+        data = base64.b64encode(svg).decode()  # 그림을 글자(base64)로 바꾼다.
+        icon = f'<img src="data:image/svg+xml;base64,{data}" alt="">'  # 글자를 <img> 태그에 넣는다.
+        for count in [before[i], after[i]]:
+            panel += f'<div class="species"><b>{escape(formula)} · {count}개</b>'
+            panel += '<div class="particles">' + icon * min(count, MAX_COUNT) + "</div></div>"
+    st.html(panel + "</div>")
+    if max(before + after) > MAX_COUNT:
+        st.caption(f"그림은 물질마다 {MAX_COUNT}개까지만 표시합니다. 정확한 수는 표를 보세요.")
+
+
+def show_change_table(substances, before, after):
+    """'반응 전 / 변화량 / 반응 후' 표를 마크다운 글자로 만들어 보여준다."""
+    header = "| 분자 수(개) |"
+    divider = "| --- |"
+    row_before = "| 반응 전 |"
+    row_change = "| 변화량 |"
+    row_after = "| **반응 후** |"
+    for i in range(len(substances)):
+        difference = after[i] - before[i]
+        sign = ""
+        if difference > 0:
+            sign = "+"  # 늘어난 물질은 +를 붙인다.
+        header += f" {display_formula(substances[i][0])} |"
+        divider += " ---: |"
+        row_before += f" {before[i]} |"
+        row_change += f" {sign}{difference} |"
+        row_after += f" **{after[i]}** |"
+    st.subheader("반응 전후 분자 수")
+    with st.container(key="reaction-summary"):  # style.css가 이 이름으로 표를 꾸민다.
+        st.markdown("\n".join([header, divider, row_before, row_change, row_after]))
+
+
+def show_history_table(substances, before, changes, steps):
+    """'단계별 수치 보기' 안에 0단계부터 마지막 단계까지 개수를 표로 보여준다."""
+    table = "| 단계 |"
+    for substance in substances:
+        table += substance[0] + "|"
+    table += "\n" + "| --- " * (1 + len(substances)) + "|\n"
+    for step in range(steps + 1):
+        table += f"| {step} |"
+        for count in counts_at_step(before, changes, step):
+            table += f" {count} |"
+        table += "\n"
+    with st.expander("단계별 수치 보기"):
+        st.markdown(table)
+
+
+# ── 5. 전체 흐름 (목차) ────────────────────────────
+
 def show_screen():
+    """화면에 나오는 순서대로 위 함수들을 부른다."""
+    # 1) 화면 준비: 탭 이름, 디자인(style.css), 제목
     st.set_page_config(page_title="화학 반응 시뮬레이터", layout="centered")
-    css = Path(__file__).with_name("style.css").read_text(encoding="utf-8")
-    st.html("<style>" + css + "</style>")
+    st.html("<style>" + (FOLDER / "style.css").read_text(encoding="utf-8") + "</style>")
     st.title("화학 반응 시뮬레이터")
 
-    # 파일에서 읽은 반응의 이름만 모아 선택 메뉴에 사용합니다.
+    # 2) 반응 고르기: 이름 목록으로 메뉴를 만들고, 고른 반응식을 쪼갠다.
     reactions = read_reactions()
-    reaction_names = []
-
+    names = []
     for reaction in reactions:
-        reaction_names.append(reaction[0])
+        names.append(reaction[0])
+    name = st.selectbox("반응 선택", names)
+    reaction = reactions[names.index(name)]  # 고른 이름이 몇 번째인지 찾아 그 반응을 꺼낸다.
+    reactants, products = parse_reaction(reaction[1])
+    show_equation(reaction, reactants, products)
 
-    # 선택한 이름의 위치를 찾아 그 반응의 전체 정보를 꺼냅니다.
-    selected_name = st.selectbox("반응 선택", reaction_names, key="selected_name")
-    selected_index = reaction_names.index(selected_name)
-    selected_reaction = reactions[selected_index]
-
-    # 반응식을 해석하여 반응물 및 생성물 목록을 만듭니다.
-    equation = selected_reaction[1]
-    parsed_reaction = parse_reaction(equation)
-    reactants = parsed_reaction[0]
-    products = parsed_reaction[1]
-
-    show_equation(selected_reaction, reactants, products)
-
-    reactant_counts = []
+    # 3) 개수 입력: 반응물마다 입력칸을 2열로 만든다.
+    counts = []
+    columns = st.columns(2)
     for i in range(len(reactants)):
-        if i % 2 == 0:
-            columns = st.columns(2)
-        formula = reactants[i][0]
-        # 최솟값과 처음 값은 0이며 증감 버튼은 1개씩 바꿉니다.
-        count = columns[i % 2].number_input(
-            formula + " 분자 수",
-            min_value=0,
-            max_value=MAX_COUNT,
-            value=0,
-            step=1
-        )
-        reactant_counts.append(count)
+        label = reactants[i][0] + " 분자 수"
+        counts.append(columns[i % 2].number_input(label, min_value=0, max_value=MAX_COUNT))
 
-    steps, before, changes = calculate(reactants, products, reactant_counts)
+    # 4) 계산
+    steps, before, changes = calculate(reactants, products, counts)
     after = counts_at_step(before, changes, steps)
 
+    # 5) 결과 보여주기
+    substances = reactants + products
     show_result(reactants, products, after)
-    note = "주어진 반응식의 정반응만 고려한 이론적 최대량입니다."
-    if selected_name == "암모니아 합성":
-        note += " 실제 암모니아 평형 수율은 온도와 압력에 따라 달라집니다."
-    st.caption(note)
-    show_molecules(reactants + products, before, after)
-    show_change_table(reactants, products, before, after)
-    with st.expander("단계별 수치 보기"):
-        show_history_table(reactants + products, before, changes, steps)
+    show_molecules(substances, before, after)
+    show_change_table(substances, before, after)
+    show_history_table(substances, before, changes, steps)
 
 
 show_screen()
