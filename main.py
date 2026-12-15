@@ -87,13 +87,11 @@ def counts_at_step(before, changes, step):
 
 
 def display_formula(formula):
-    # 화면에서만 H2O를 H₂O처럼 표시합니다.
-    digits = "0123456789"
-    subscripts = "₀₁₂₃₄₅₆₇₈₉"
+    """화면용으로 화학식의 숫자를 아래첨자로 바꾼다. (H2O → H₂O)"""
     result = ""
     for letter in formula:
-        if letter in digits:
-            result += subscripts[int(letter)]
+        if letter.isdigit():
+            result += "₀₁₂₃₄₅₆₇₈₉"[int(letter)]
         else:
             result += letter
     return result
@@ -118,29 +116,19 @@ def show_history_table(substances, before, changes, steps):
 
 
 def show_molecules(substances, before, after):
-    # 개수가 많을 때도 한 그림이 한 분자를 나타내도록 페이지를 나눕니다.
-    start = 0
-    largest = max(before + after)
-    if largest > 100:
-        page = st.number_input("물질별 모형 페이지 (100개씩)", 1, (largest + 99) // 100)
-        start = (page - 1) * 100
+    """반응 전/후 분자 모형 그림을 보여준다. 그림 1개 = 분자 1개 (물질마다 최대 100개)"""
     panel = '<div class="molecule-comparison"><h3>반응 전</h3><h3>반응 후</h3>'
     for i in range(len(substances)):
         formula = substances[i][0]
-        path = Path(__file__).with_name("molecules") / (formula + ".svg")
-        # SVG 파일 내용을 HTML 이미지에 넣을 수 있는 문자열로 바꿉니다.
-        image_bytes = path.read_bytes()
-        data = base64.b64encode(image_bytes).decode("ascii")
-        icon = f'<img src="data:image/svg+xml;base64,{data}" alt="">'
-        for count in (before[i], after[i]):
-            visible = count - start
-            if visible < 0:
-                visible = 0
-            elif visible > 100:
-                visible = 100
+        svg = (FOLDER / "molecules" / (formula + ".svg")).read_bytes()  # 그림 파일을 읽는다.
+        data = base64.b64encode(svg).decode()  # 그림을 글자(base64)로 바꾼다.
+        icon = f'<img src="data:image/svg+xml;base64,{data}" alt="">'  # 글자를 <img> 태그에 넣는다.
+        for count in [before[i], after[i]]:
             panel += f'<div class="species"><b>{escape(formula)} · {count}개</b>'
-            panel += '<div class="particles">' + icon * visible + '</div></div>'
-    st.html(panel + '</div>')
+            panel += '<div class="particles">' + icon * min(count, MAX_COUNT) + "</div></div>"
+    st.html(panel + "</div>")
+    if max(before + after) > MAX_COUNT:
+        st.caption(f"그림은 물질마다 {MAX_COUNT}개까지만 표시합니다. 정확한 수는 표를 보세요.")
 
 
 def show_change_table(reactants, products, initial, final):
@@ -170,19 +158,31 @@ def show_change_table(reactants, products, initial, final):
         st.markdown("\n".join([header, divider, before, change, after]))
 
 
-def show_result(reactants, products, final):
-    amounts = []
+def show_equation(reaction, reactants, products):
+    """맨 위의 큰 반응식과 종류·설명 한 줄을 보여준다. (계수 1은 안 쓴다)"""
+    sides = []
+    for side in [reactants, products]:
+        terms = []
+        for formula, coefficient in side:
+            if coefficient == 1:
+                terms.append(display_formula(formula))
+            else:
+                terms.append(str(coefficient) + display_formula(formula))
+        sides.append(" + ".join(terms))
+    st.html('<h2 class="reaction-equation">' + escape(" → ".join(sides)) + "</h2>")
+    st.caption(reaction[2] + " · " + reaction[3])
+
+
+def show_result(reactants, products, after):
+    """'최대 생성량'과 '남은 반응물' 문장을 보여준다."""
+    made = []
     for i in range(len(products)):
-        formula = products[i][0]
-        # 최종 개수 목록에는 반응물 다음에 생성물이 들어 있습니다.
-        count = final[len(reactants) + i]
-        amounts.append(f"{formula} {count}개")
-    st.html('<h2 class="reaction-result">최대 생성량 · ' + escape(", ".join(amounts)) + '</h2>')
-    remaining = []
+        made.append(f"{products[i][0]} {after[len(reactants) + i]}개")  # after는 반응물 다음에 생성물
+    left = []
     for i in range(len(reactants)):
-        formula = reactants[i][0]
-        remaining.append(f"{formula} {final[i]}개")
-    st.write("남은 반응물 · " + ", ".join(remaining))
+        left.append(f"{reactants[i][0]} {after[i]}개")
+    st.html('<h2 class="reaction-result">최대 생성량 · ' + escape(", ".join(made)) + "</h2>")
+    st.write("남은 반응물 · " + ", ".join(left))
 
 
 def show_screen():
@@ -209,22 +209,7 @@ def show_screen():
     reactants = parsed_reaction[0]
     products = parsed_reaction[1]
 
-    # 파일에 저장된 반응식, 종류, 설명을 표시합니다.
-    sides = []
-    for side in parsed_reaction:
-        terms = []
-        for formula, coefficient in side:
-            term = display_formula(formula)
-            if coefficient != 1:
-                term = str(coefficient) + term
-            terms.append(term)
-        sides.append(" + ".join(terms))
-    st.html('<h2 class="reaction-equation">' + escape(" → ".join(sides)) + '</h2>')
-    details = []
-    for text in selected_reaction[2:]:
-        if text != "":
-            details.append(text)
-    st.caption(" · ".join(details))
+    show_equation(selected_reaction, reactants, products)
 
     reactant_counts = []
     for i in range(len(reactants)):
@@ -235,6 +220,7 @@ def show_screen():
         count = columns[i % 2].number_input(
             formula + " 분자 수",
             min_value=0,
+            max_value=MAX_COUNT,
             value=0,
             step=1
         )
